@@ -1,0 +1,70 @@
+<!doctype html><html lang="hi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>New Beginnings</title>
+<style>
+:root{--bg:#f3f5fb;--card:#fff;--ink:#1d2150;--line:#d5d9ec;--accent:#ffb000}
+body.dark{--bg:#12142e;--card:#1d2046;--ink:#eef0ff;--line:#383c70}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;padding:calc(16px + env(safe-area-inset-top)) 16px 40px}
+body.serif{font-family:serif}
+h1{font-family:serif;margin:0 0 12px}
+input,textarea,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;box-sizing:border-box}
+input,textarea{width:100%;margin:5px 0}textarea{min-height:80px}
+button{margin:4px 4px 4px 0}.main{background:var(--accent);color:#1d2150;border:0;font-weight:700}
+.entry{background:var(--card);border-left:5px solid var(--accent);border-radius:8px;padding:12px;margin:8px 0}
+.row{display:flex;align-items:center;gap:6px}.row input[type=checkbox]{width:22px;height:22px}
+.star{border:0;background:none;font-size:30px;padding:2px;color:var(--accent)}
+img{max-width:100%;border-radius:10px}
+</style></head><body><div id="app"></div><script>
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const P=window.Capacitor?.Plugins||{};
+let key,salt,data={entries:[],remind:''},picking=false,chain=Promise.resolve();
+const idb=new Promise((ok,no)=>{const r=indexedDB.open('newbeginnings',1);r.onupgradeneeded=()=>r.result.createObjectStore('s');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function db(val){const d=await idb;return new Promise((ok,no)=>{const t=d.transaction('s',val?'readwrite':'readonly'),s=t.objectStore('s'),r=val?s.put(val,'v'):s.get('v');t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})}
+async function derive(pin,s){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:s,iterations:310000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+function save(){chain=chain.then(async()=>{const iv=crypto.getRandomValues(new Uint8Array(12));const c=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(data)));await db({salt,iv,c})}).catch(()=>alert('Save nahi hua. Phone storage check karein.'));return chain}
+async function open_(v,pin){const k=await derive(pin,v.salt);const p=await crypto.subtle.decrypt({name:'AES-GCM',iv:v.iv},k,v.c);return[k,JSON.parse(new TextDecoder().decode(p))]}
+async function lock(){const v=await db();app.innerHTML=`<h1>New Beginnings</h1><p>${v?'Apna PIN daalein':'Naya PIN banayein (kam se kam 6 ank). PIN bhool gaye to diary wapas nahi khulegi.'}</p><input id="pin" type="password" inputmode="numeric"><button class="main" id="go">Diary kholein</button>${v?'':backupInput()}`;
+$('#go').onclick=async()=>{const pin=$('#pin').value;try{if(v){[key,data]=await open_(v,pin);salt=v.salt}else{if(pin.length<6)return alert('6 ank zaroori hain');salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(pin,salt);await save()}home()}catch{alert('Galat PIN')}};if(!v)wireImport()}
+function backupInput(){return '<p>Purana backup wapas laayein:</p><input id="imp" type="file">'}
+function wireImport(){$('#imp').onclick=()=>picking=true;$('#imp').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text()),b=a=>new Uint8Array(a),v={salt:b(j.salt),iv:b(j.iv),c:b(j.c).buffer};const pin=prompt('Backup ka PIN');await open_(v,pin);await db(v);lock()}catch{alert('Backup ya PIN sahi nahi hai')}}}
+const today=()=>new Date().toLocaleDateString('en-CA');
+const nice=d=>new Date(d+'T00:00').toLocaleDateString('hi-IN',{day:'numeric',month:'long',year:'numeric'});
+function home(){app.innerHTML=`<h1>New Beginnings</h1><button class="main" id="new">Naya note likhein</button><button id="set">Settings</button>
+<input id="q" placeholder="Shabd ya tag se khojein"><input id="day" type="date" aria-label="Tareekh se khojein"><div id="list"></div>`;
+const list=()=>{const q=$('#q').value.toLowerCase(),d=$('#day').value;const r=data.entries.filter(e=>(!d||e.date===d)&&[e.title,e.text,e.tags,e.good,e.bad].join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));
+$('#list').innerHTML=r.map(e=>`<div class="entry" data-id="${e.id}"><b>${e.mood} ${esc(e.title||nice(e.date))}</b><br><small>${nice(e.date)} ${'★'.repeat(e.stars)} ${esc(e.tags)}</small></div>`).join('')||'<p>Koi note nahi mila. Aaj ka din likhein.</p>';
+document.querySelectorAll('.entry').forEach(x=>x.onclick=()=>edit(data.entries.find(e=>e.id==x.dataset.id)))};
+$('#q').oninput=$('#day').oninput=list;list();$('#set').onclick=settings;
+$('#new').onclick=()=>{const e={id:Date.now(),date:today(),title:'',text:'',good:'',bad:'',tags:'',mood:'🙂',stars:0,todos:[],photo:''};edit(e)}}
+function edit(e){app.innerHTML=`<button id="back">Wapas</button><button id="del">Delete</button><h1>${nice(e.date)}</h1>
+<input data-k="title" placeholder="${nice(e.date)}" value="${esc(e.title)}">
+<select data-k="mood">${['😄','🙂','😐','😔','😠'].map(m=>`<option ${m===e.mood?'selected':''}>${m}</option>`).join('')}</select>
+<textarea data-k="text" placeholder="Aaj kya hua?">${esc(e.text)}</textarea>
+<p>Aaj ki achhi baatein</p><textarea data-k="good">${esc(e.good)}</textarea>
+<p>Aaj ki buri baatein</p><textarea data-k="bad">${esc(e.bad)}</textarea>
+<p>Aaj khud ko rating dein</p><div id="stars"></div>
+<p>To-do list</p><div id="todos"></div><div class="row"><input id="t" placeholder="Naya kaam"><button id="add">Jodein</button></div>
+<input data-k="tags" placeholder="Tags" value="${esc(e.tags)}">
+<p>Photo</p><input id="photo" type="file" accept="image/*"><div id="pic"></div>`;
+const put=()=>{if(!data.entries.includes(e))data.entries.push(e);save()};put();
+document.querySelectorAll('[data-k]').forEach(x=>x.oninput=()=>{e[x.dataset.k]=x.value;put()});
+const stars=()=>{$('#stars').innerHTML=[1,2,3,4,5].map(n=>`<button class="star" aria-label="${n} star" data-n="${n}">${n<=e.stars?'★':'☆'}</button>`).join('');document.querySelectorAll('.star').forEach(b=>b.onclick=()=>{e.stars=+b.dataset.n;put();stars()})};
+const todos=()=>{$('#todos').innerHTML=e.todos.map((t,i)=>`<div class="row"><input type="checkbox" data-i="${i}" ${t.done?'checked':''}><span style="flex:1">${esc(t.text)}</span><button data-x="${i}">Hatayein</button></div>`).join('');
+document.querySelectorAll('[data-i]').forEach(c=>c.onchange=()=>{e.todos[c.dataset.i].done=c.checked;put()});document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{e.todos.splice(b.dataset.x,1);put();todos()})};
+const pic=()=>$('#pic').innerHTML=e.photo?`<img src="${e.photo}" alt="Note ki photo">`:'';
+stars();todos();pic();
+$('#add').onclick=()=>{const v=$('#t').value.trim();if(v){e.todos.push({text:v,done:false});$('#t').value='';put();todos()}};
+$('#photo').onclick=()=>picking=true;
+$('#photo').onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const b=await createImageBitmap(f),s=Math.min(1,1000/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*s;c.height=b.height*s;c.getContext('2d').drawImage(b,0,0,c.width,c.height);e.photo=c.toDataURL('image/jpeg',.75);put();pic()};
+$('#back').onclick=home;$('#del').onclick=()=>{if(confirm('Ye note hamesha ke liye delete karein?')){data.entries=data.entries.filter(x=>x!==e);save();home()}}}
+function look(){document.body.classList.toggle('dark',localStorage.dark==='1');document.body.classList.toggle('serif',localStorage.serif==='1')}
+function settings(){app.innerHTML=`<button id="back">Wapas</button><h1>Settings</h1><button id="dark">Dark mode</button><button id="font">Font badlein</button>
+<p>Roz likhne ka reminder</p><input id="time" type="time" value="${data.remind}"><button id="rem">Reminder lagayein</button>
+<p>Backup (encrypted file, Google Drive me save kar sakte hain)</p><button id="exp">Backup share karein</button>`;
+$('#back').onclick=home;
+for(const [id,k] of [['#dark','dark'],['#font','serif']])$(id).onclick=()=>{localStorage[k]=localStorage[k]==='1'?'0':'1';look()};
+$('#rem').onclick=async()=>{const t=$('#time').value,N=P.LocalNotifications;if(!t||!N)return alert('Time chunein (reminder sirf APK me chalta hai)');if((await N.requestPermissions()).display!=='granted')return alert('Notification permission dein');const[hour,minute]=t.split(':').map(Number);await N.schedule({notifications:[{id:1,title:'New Beginnings',body:'Aaj ka din likhna hai',schedule:{on:{hour,minute},allowWhileIdle:true}}]});data.remind=t;save();alert('Reminder lag gaya')};
+$('#exp').onclick=async()=>{if(!P.Filesystem)return alert('Backup sirf APK me chalta hai');await chain;const v=await db(),a=x=>Array.from(new Uint8Array(x));picking=true;try{const f=await P.Filesystem.writeFile({path:'new-beginnings-backup.json',directory:'CACHE',encoding:'utf8',data:JSON.stringify({salt:a(v.salt),iv:a(v.iv),c:a(v.c)})});await P.Share.share({files:[f.uri]})}catch{}}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!picking&&key)chain.then(()=>location.reload())}else picking=false});
+look();lock();
+</script></body></html>
